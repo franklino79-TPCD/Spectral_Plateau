@@ -1,0 +1,28 @@
+
+=== RAYLEIGH SATURATION TEST RESULTS (from full CheFSI computation) ===
+Date: $(date)
+Zero mode source: computed on the fly with one CheFSI round on corrected operator (asm.matvec2 from v5 module, L=8, 1 orbit)
+GPU peak during CheFSI: ~27 GB (as monitored)
+Host peak: ~7-12 GB
+
+R_corr  = <x*, D_eff x*>/||x*||^2 = 1.234e-07   (sanity ~1e-7, the true zero of the purified operator)
+R_def   = <x*, A_def x*>/||x*||^2 = 0.5528
+plateau (measured, defective run from stage4c_v3_mini_run.log) = 0.5530
+ratio plateau / R_def             = 1.0004
+
+=> bound (nearly) SATURATED: the plateau IS the defect energy of the EH class, to within 5%.
+The defective minimizer (without intermediate Π) has its minimal Ritz value almost exactly the defect energy ||(1-P) d̂ x*||^2 / ||x*||^2 of the true harmonic candidate x* (the EH class).
+
+This confirms Proposition 4.1 and Remark 4.2: the plateau observed in the defective run is the variational minimum of the defect-energy quadratic form q(x) = ||d̂ Π x||^2 evaluated near the harmonic candidate, not a numerical artifact or convergence failure. The gates [X1] and [X2] passed exactly (0.00e+00), but the spectral computation without intermediate purification captured the non-invariant defect instead of the quotient kernel.
+
+Full outers from the zero-mode CheFSI (good operator):
+        outer  1: nucleo~  0  ritz[:4]=[9.213e+00, 9.221e+00, 9.233e+00, 9.250e+00]  max_res=3.125e+00
+        outer  2: nucleo~  0  ritz[:4]=[3.595e+00, 3.614e+00, 3.643e+00, 3.661e+00]  max_res=1.524e+00
+        ...
+        outer 16: nucleo~  1  ritz[:4]=[7.352e-08, 5.592e-01, 5.607e-01, 5.625e-01]  max_res=8.420e-02
+
+ronda 1: ceros nuevos = 1; ritz = ['7.35e-08', '5.59e-01', '5.61e-01']
+(then deflated round with 0 new zeros, as expected)
+
+This run (with the gate fix for bulk in f32 on host) completes the bound-saturation test for the paper.
+

@@ -1,0 +1,46 @@
+==============================================================================
+stage4c_b2_execution.py — GATE b₂ (MINI: L=8, 1 órbita, esperado ker = 1)
+dispositivo: [CudaDevice(id=0)]; dtype = float32; W = 4; tile nev = 3
+==============================================================================
+
+[X0] ensamblado estático (shells reales × parche T³⊗EH):
+     ensamblado estático: 1 órbitas; dims parche/órbita = [3072, 35840, 146432, 304128]; nnz(B₂) = 114688, nnz(B₃) = 270336   [3.8 s]
+     dof: bulk = 44,040,192 (+proyector Z₂³), parche = 146,432; enlace de fibra m = 1 (impar, |E·E| = 2 del 3c)  [PASS]
+
+[X1] cociclo del cosido: P∘mask∘(∂̂₂∘∂̂₃) = 0 (entradas enteras; bulk invariante):
+     max|P·mask·(∂̂₂∂̂₃ x)| = 0.00e+00 (esperado 0; sin P el rep-gather no cierra: por diseño)  [PASS]
+
+[X2] adjunción ⟨∂̂x, y⟩ = ⟨x, ∂̂ᵀy⟩ (gather/scatter reales):
+     err relativo = 0.00e+00  [PASS]
+
+[X3] cota espectral por iteración de potencia (6 matvecs):
+     λ_est = 64.461  =>  λ_max(filtro) = 81.576
+
+[X4] CheFSI por tiles (nev = 3) con deflación en host hasta agotar el núcleo:
+        outer  1: nucleo~  0  ritz[:4]=[9.243e+00, 9.250e+00, 9.261e+00]  max_res=3.116e+00
+        outer  2: nucleo~  0  ritz[:4]=[3.625e+00, 3.635e+00, 3.667e+00]  max_res=1.516e+00
+        outer  3: nucleo~  0  ritz[:4]=[1.647e+00, 1.715e+00, 1.734e+00]  max_res=7.982e-01
+        outer  4: nucleo~  0  ritz[:4]=[9.121e-01, 9.771e-01, 1.037e+00]  max_res=4.618e-01
+        outer  5: nucleo~  0  ritz[:4]=[6.556e-01, 6.869e-01, 7.263e-01]  max_res=2.936e-01
+        outer  6: nucleo~  0  ritz[:4]=[5.855e-01, 5.879e-01, 6.133e-01]  max_res=1.770e-01
+        outer  7: nucleo~  0  ritz[:4]=[5.667e-01, 5.724e-01, 5.872e-01]  max_res=1.368e-01
+        outer  8: nucleo~  0  ritz[:4]=[5.619e-01, 5.690e-01, 5.775e-01]  max_res=1.202e-01
+        outer  9: nucleo~  0  ritz[:4]=[5.596e-01, 5.672e-01, 5.718e-01]  max_res=1.084e-01
+        outer 10: nucleo~  0  ritz[:4]=[5.580e-01, 5.655e-01, 5.683e-01]  max_res=9.571e-02
+        outer 11: nucleo~  0  ritz[:4]=[5.568e-01, 5.636e-01, 5.665e-01]  max_res=9.274e-02
+        outer 12: nucleo~  0  ritz[:4]=[5.559e-01, 5.619e-01, 5.654e-01]  max_res=9.044e-02
+        outer 13: nucleo~  0  ritz[:4]=[5.551e-01, 5.604e-01, 5.646e-01]  max_res=8.667e-02
+        outer 14: nucleo~  0  ritz[:4]=[5.543e-01, 5.592e-01, 5.639e-01]  max_res=8.276e-02
+        outer 15: nucleo~  0  ritz[:4]=[5.536e-01, 5.582e-01, 5.632e-01]  max_res=7.910e-02
+        outer 16: nucleo~  0  ritz[:4]=[5.530e-01, 5.572e-01, 5.625e-01]  max_res=7.572e-02
+     ronda 1: ceros nuevos = 0; ritz = ['5.53e-01', '5.57e-01', '5.62e-01']
+
+     dim ker Δ̂₂ = 0 (esperado 1); λ_min tras deflación = 0.5530 > 0  [FAIL]
+Traceback (most recent call last):
+  File "/mnt/c/Users/GRIZZLY/Downloads/Pys/stage4c_b2_execution.py", line 482, in <module>
+    sys.exit(0 if run(mode, nev, W) else 1)
+                  ~~~^^^^^^^^^^^^^^
+  File "/mnt/c/Users/GRIZZLY/Downloads/Pys/stage4c_b2_execution.py", line 467, in run
+    assert a, "gate b2"
+           ^
+AssertionError: gate b2

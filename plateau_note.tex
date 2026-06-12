@@ -1,0 +1,516 @@
+\documentclass[11pt,a4paper]{article}
+% ─── Packages ──────────────────────────────────────────────────
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, calc, fit}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{hyperref}
+\usepackage{cleveref}
+\crefname{proposition}{Proposition}{Propositions}
+\crefname{lemma}{Lemma}{Lemmas}
+\crefname{remark}{Remark}{Remarks}
+\crefname{principle}{Working principle}{Working principles}
+\crefname{section}{Section}{Sections}
+\crefname{figure}{Figure}{Figures}
+\crefname{table}{Table}{Tables}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!60!black,
+    citecolor=blue!60!black,
+    urlcolor=blue!60!black,
+    pdftitle={Diagnosing a Reproducible Spectral Plateau: Why Equivariant Projection at Input and Output Is Insufficient in Matrix-Free Hodge Laplacians on Quotient Complexes},
+    pdfauthor={Franklin Octavio Saucedo Moreno},
+    pdfsubject={Equivariant projection, discrete Hodge theory, matrix-free spectral methods},
+    pdfkeywords={equivariant projector, quotient complex, Hodge Laplacian, matrix-free, CheFSI, Joyce orbifold, Eguchi-Hanson}
+}
+
+% ─── Code style ────────────────────────────────────────────────
+\lstset{
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny,
+    keywordstyle=\color{blue},
+    commentstyle=\color{gray},
+    stringstyle=\color{red!70!black},
+    tabsize=2,
+    columns=flexible
+}
+
+% ─── Theorem environments ──────────────────────────────────────
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+\theoremstyle{remark}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{principle}[theorem]{Working principle}
+
+% ─── Custom commands ───────────────────────────────────────────
+\newcommand{\T}{\mathbb{T}}
+\newcommand{\Z}{\mathbb{Z}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\im}{\mathrm{im}}
+\newcommand{\mask}{\mathrm{mask}}
+\newcommand{\dhat}{\ensuremath{\hat{\partial}}}
+\newcommand{\eff}{\ensuremath{\mathrm{eff}}}
+
+\title{%
+    \textbf{Diagnosing a Reproducible Spectral Plateau:\\
+    Why Equivariant Projection at Input and Output Is Insufficient\\
+    in Matrix-Free Hodge Laplacians on Quotient Complexes}%
+}
+\author{%
+    Franklin Octavio Saucedo Moreno\\[4pt]
+    \small Engineer, Ciudad Ju\'arez, M\'exico\\[2pt]
+    \small\texttt{Franklino79@gmail.com} \;\textbar\; ORCID: \href{https://orcid.org/0009-0000-7434-7961}{0009-0000-7434-7961}\\[2pt]
+    \small\texttt{DOI: 10.5281/zenodo.20671085}
+}
+\date{June 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We report and diagnose a spectral ``plateau'' phenomenon encountered while computing the kernel of a discrete Hodge Laplacian on a hybrid quotient complex, and validate the proposed correction on a minimal model. The setting is the resolution of a $G_2$ Joyce orbifold $T^7/\Z_2^3$ by Eguchi--Hanson (EH) patches, implemented in a matrix-free architecture. Two independent runs of a minimal model---CPU (f32/f64) and GPU (CUDA f32), with the equivariant $\Z_2^3$ projector applied at input and output of each matrix-vector product---exhibited identical behavior: geometric Ritz descent stalling at $\lambda \approx 0.553$ with decreasing residuals and no zero mode ever found, although the quotient homology is provably non-trivial. The cross-platform, cross-precision reproducibility ruled out a numerical artifact. We show that the implemented operator computed the quadratic form $q(x) = \|\dhat\,\Pi x\|^2$ on the covering complex, whose kernel condition is strictly stronger than the quotient condition $\Pi\dhat\,\Pi x = 0$ satisfied by the harmonic class; the plateau value is bounded by the \emph{defect energy} of a non-equivariant representative-cell coupling evaluated on the harmonic candidate, and a direct evaluation at the computed zero mode shows the bound is saturated to four parts in $10^4$ ($0.5528$ vs.\ $0.5530$): the plateau \emph{is} the defect energy of the Eguchi--Hanson class. Inserting the projector at the \emph{intermediate} degrees of the operator chain collapsed the minimal Ritz value by six and a half orders of magnitude ($0.553 \to 7.35\times 10^{-8}$) and recovered the Mayer--Vietoris prediction $\dim\ker = 1$ on the minimal model. To make the mechanism independently verifiable, we exhibit a self-contained minimal example---an 11-cell complex with a $\Z_2$ action whose quotient is $S^2$---in which the defective operator has an exact spurious gap $\lambda_{\min} = 4 - 2\sqrt{2}$ while the purified operator recovers $\dim\ker = b_2 = 1$; the example runs in a few lines of NumPy, included in full. We propose a diagnostic principle that may generalize to other equivariant spectral computations: when a solver converges cleanly to an unexpected value, the first hypothesis should be that it is answering, exactly, a different mathematical question than the one intended.
+\end{abstract}
+
+% ─── 1 ─────────────────────────────────────────────────────────
+\section{Introduction}
+\label{sec:intro}
+Spectral computation of Betti numbers via discrete Hodge theory---$\dim\ker\Delta_p = b_p$---is a standard tool of computational topology. On spaces with a finite symmetry group $\Gamma$, a natural strategy is to work on a covering complex and restrict all linear algebra to the $\Gamma$-invariant subspace using the equivariant averaging projector
+\begin{equation}
+    P = \frac{1}{|\Gamma|} \sum_{g\in\Gamma} \rho(g), \qquad P^2 = P,\quad dP = Pd .
+\end{equation}
+A common recipe is to apply $P$ to the input and output of each matrix-vector product and let a Krylov or subspace-iteration solver do the rest. This note documents a concrete case in which that recipe fails \emph{silently and reproducibly}: the solver converges cleanly, with decreasing residuals, to a strictly positive minimal eigenvalue on a complex whose quotient homology is provably non-trivial. The failure is not numerical; it is structural, and once understood, it is quantitatively characterized by a variational identity (\cref{prop:plateau}).
+
+The computation where the phenomenon was first observed is the resolution of the Joyce orbifold $T^7/\Z_2^3$ with $G_2$ holonomy \cite{joyce1996compact,joyce2000compact}, discretized in a matrix-free architecture: cochains are dense spatial tensors, boundary operators are lazy roll-based convolutions, and the only materialized array is a static interface coupling $B$ that glues Eguchi--Hanson (EH) patches \cite{eguchi1978new} to the bulk torus. We summarize that architecture only to the extent needed to state the phenomenon precisely (\cref{sec:setting}); the full construction is the subject of a companion paper currently in preparation, and we acknowledge explicitly (\cref{sec:limitations}) that the large-scale results reported here cannot be independently verified until that paper and its code are public. For this reason, \cref{sec:toy} provides a \textbf{self-contained minimal example}---small enough to verify by hand, with complete code included---in which the same mechanism produces an exact, closed-form spurious gap. The reader who wants the essence of this note without the $G_2$ context may read \cref{sec:toy,sec:principle} only.
+
+% ─── 2 ─────────────────────────────────────────────────────────
+\section{The Setting: A Hybrid Quotient Complex with Representative-Cell Coupling}
+\label{sec:setting}
+
+\subsection{Bulk, patches, and the projector}
+Let $C_\bullet(\T^7)$ be the cellular chain complex of the cubical lattice $(\Z/L)^7$, on which $\Gamma = \Z_2^3$ acts by sign-affine maps preserving the standard flat $G_2$ 3-form. Cochains are dense tensors of shape $(\binom{7}{p}, L,\dots,L)$; the boundary $\dhat$ and coboundary $\dhat^\top$ are implemented as sums of lazy rolls against precomputed sign tables (JAX/XLA \cite{bradbury2018jax}), with no cell table or sparse matrix ever constructed. Two commuting projectors act on this space:
+\begin{itemize}[nosep]
+    \item the equivariant projector $P = \frac{1}{8}\sum_{g\in\Gamma}\rho(g)$, a pure flip-and-roll reindexing;
+    \item the locus mask $\mask$, removing cells incident to the singular fixed-point locus.
+\end{itemize}
+They commute because the singular loci are $\Gamma$-stable; we write $\Pi_p = P_p\cdot\mask_p$ for the combined projector on degree-$p$ cochains, dropping the subscript when the degree is clear.
+
+Each singular orbit is resolved by an EH patch, a K\"unneth product $C(T^3)\otimes C(\mathrm{EH})$ whose fiber complex carries an exact, integer-certified homology (torsion-free, intersection number $|E\cdot E| = 2$). The patch is coupled to the bulk through a static interface operator $B$.
+
+\subsection{The representative-cell coupling and its non-invariance}
+The coupling $B$ is implemented by \emph{representative cells}: for each $\Gamma$-orbit $\tau$ of link cells, the gather reads the bulk cochain at one fixed representative of $\tau$, and the adjoint scatter writes only to that representative. This is deliberate---it is what makes $B$ a small static gather/scatter rather than a dense intertwiner---but it has a structural consequence:
+
+\begin{lemma}[Non-invariance of the scatter]
+\label[lemma]{lem:noninv}
+The representative-cell scatter $B^\dagger$ does not map into $\im(P)$. Its $P$-invariant extension is $P\circ B^\dagger = \frac{|\mathrm{Stab}(c_0)|}{|\Gamma|}\, B^\dagger_{\mathrm{inv}}$, where $B^\dagger_{\mathrm{inv}}$ denotes the equivariant scatter that writes (with the representation signs) evenly to all elements of the orbit of each representative $c_0$.
+\end{lemma}
+\begin{proof}
+Write the scatter output on the orbit $\tau = \{g\cdot c_0 : g\in\Gamma\}$ of the representative $c_0$ as $s = v\,\mathbf{1}_{c_0}$ for a coefficient $v$. Since $\rho(g)\mathbf{1}_{c_0} = \pm\mathbf{1}_{g\cdot c_0}$ and the orbit has more than one element whenever the stabilizer of $c_0$ is proper, $s \neq P s$ in general; explicitly $P s = \frac{v}{|\Gamma|}\sum_g \pm\mathbf{1}_{g\cdot c_0}$, which is supported on the whole orbit. Averaging the scatter over $\Gamma$ therefore reproduces $P\circ B^\dagger$ with a factor $|\Gamma|/|\tau \text{-stabilizer}|^{-1}$ relative to the single-representative write.
+\end{proof}
+
+Consequently, on the covering complex the composite $\dhat\circ\dhat$ does \emph{not} vanish: the hybrid operator is a complex only after projection. The faithful boundary operator of the quotient complex is
+\begin{equation}
+    \partial_{\eff} \;=\; \Pi \circ \dhat \circ \Pi,
+    \label{eq:deff}
+\end{equation}
+and the complex property $\partial_{\eff}^2 = 0$ follows from the exact integer gate
+\begin{equation}
+    \text{[X1]:}\qquad P\circ\mask\circ(\dhat\circ\dhat) \;=\; 0
+    \qquad(\text{verified } 0.00\times 10^{0}\text{ exactly, in integer arithmetic}),
+    \label{eq:x1}
+\end{equation}
+\emph{not} from $\dhat^2 = 0$ on the cover, which is false there. The minimal example of \cref{sec:toy} shows that the kernel failure described below can occur \emph{even when} $\dhat^2 = 0$ holds on the cover: the gate \eqref{eq:x1} is necessary for the quotient complex to be well-defined, but it does not by itself protect the spectral computation.
+
+% ─── 3 ─────────────────────────────────────────────────────────
+\section{The Phenomenon: A Cross-Platform Plateau at \texorpdfstring{$\lambda \approx 0.553$}{lambda = 0.553}}
+\label{sec:phenomenon}
+The kernel of the degree-2 Hodge Laplacian of the minimal model (one orbit, $L = 8$; Mayer--Vietoris prediction $\dim\ker = 1$, the EH divisor class) was attacked with Chebyshev-accelerated subspace iteration (CheFSI) \cite{zhou2006chefsi,saad2011numerical} under two independent configurations:
+\begin{enumerate}[nosep]
+    \item CPU, f32 and f64, global equivariant projector;
+    \item RTX 5090, CUDA f32, slab-wise equivariant projector.
+\end{enumerate}
+Both runs produced the \emph{same} behavior: the Ritz block descended geometrically,
+\begin{equation*}
+    9.2 \;\to\; 3.6 \;\to\; 1.6 \;\to\; 0.91 \;\to\; 0.66 \;\to\;\cdots
+\end{equation*}
+and stalled at $\lambda \approx 0.553$, with residuals continuing to \emph{decrease}---the signature of genuine convergence, not stagnation---while no zero mode was ever found.
+
+Decreasing residuals at a stable Ritz value mean the solver has converged to a true eigenpair of the implemented operator. Reproducibility across two platforms, two precisions, and two projector implementations excludes round-off, race conditions, and accumulation-order effects as explanations. The remaining hypothesis is the uncomfortable one:
+
+\begin{quote}
+\itshape The implemented operator genuinely has no kernel. The answer $\dim\ker = 0$ is correct---for the wrong operator.
+\end{quote}
+
+Known computational parameters of these runs are collected in \cref{tab:params}. Both GPU runs (defective and corrected) are now fully documented from their execution logs; entries marked $\dagger$ for the CPU run were not systematically recorded at the time (\cref{sec:limitations}). Notably, the \emph{defective} GPU run passed the exact gates [X1] $= 0.00\times10^{0}$ and [X2] $= 0.00\times10^{0}$ before stalling at the plateau: this is direct evidence, in the Joyce model itself and not only in the minimal example of \cref{sec:toy}, that the integrity gates protect the quotient complex property and the adjunction but do \emph{not} protect the spectral computation from the projector-placement error.
+
+\begin{table}[htbp]
+\centering
+\caption{Computational parameters of the minimal-model runs (1 orbit, $L=8$; bulk dof $= 44{,}040{,}192$ before projection, patch dof $= 146{,}432$; $\mathrm{nnz}(B_2) = 114{,}688$, $\mathrm{nnz}(B_3) = 270{,}336$). Entries marked $\dagger$ were not systematically recorded for the CPU run. Both GPU runs are documented from their execution logs, deposited at the DOI.}
+\label{tab:params}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccc}
+\toprule
+Parameter & CPU (defective) & GPU (defective) & GPU (corrected) \\
+\midrule
+Device & x86 CPU & RTX 5090 & RTX 5090 \\
+Precision & f32 and f64 & f32 & f32 \\
+Projector implementation & global & slab-wise & slab-wise \\
+Slab width $W$ / tile $\mathrm{nev}$ & $\dagger$ & $4$ / $3$ & $4$ / $3$ \\
+Spectral bound (power iter., 6 matvecs) & $\dagger$ & $\lambda_{\mathrm{est}} = 64.46$ & $\lambda_{\mathrm{est}} = 64.53$ \\
+Chebyshev filter upper bound & $\dagger$ & $\lambda_{\max} = 81.58$ & $\lambda_{\max} = 81.66$ \\
+Outer iterations per round & $\dagger$ & 16 (1 round, halted) & 16 (2 rounds) \\
+Gate [X1] (integer cocycle) & $\dagger$ & $0.00\times10^{0}$ exact & $0.00\times10^{0}$ exact \\
+Gate [X2] (adjunction, rel.\ err.) & $\dagger$ & $0.00\times10^{0}$ & $0.00\times10^{0}$ \\
+Plateau / final minimal Ritz & $0.553$ & $0.5530$ (outer 16) & $7.35\times 10^{-8}$ \\
+Final residual (decreasing) & --- & $7.57\times10^{-2}$ & $8.42\times10^{-2}$ \\
+Zeros found & 0 & 0 \;[FAIL, by assert] & 1 (round 1) / 0 (round 2) \\
+Continuum edge after deflation & --- & --- & $0.5609$ \\
+Wall-clock time (full gate) & $\dagger$ & $\dagger$ (halted by assert) & $2783.1$ s \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ─── 4 ─────────────────────────────────────────────────────────
+\section{Diagnosis: The Plateau Is the Defect Energy of the Scatter}
+\label{sec:diagnosis}
+
+\subsection{What the defective matvec actually computed}
+The matvec in both runs applied $\Pi$ to the input and to the output, but not between the descent $\dhat$ and the ascent $\dhat^\top$. It therefore computed
+\begin{equation}
+    A_{\mathrm{def}} \;=\; \Pi\,\dhat^\top\dhat\,\Pi,
+    \qquad\text{i.e. the quadratic form}\qquad
+    q(x) = \|\dhat\,\Pi x\|^2 .
+    \label{eq:defective}
+\end{equation}
+The kernel condition of $q$ is $\dhat\,\Pi x = 0$ \emph{strictly on the covering complex}, including the non-invariant component injected by the representative-cell scatter (\cref{lem:noninv}).
+
+\subsection{Why the harmonic class cannot satisfy it}
+The harmonic class of the quotient complex satisfies the quotient cocycle condition $\Pi\,\dhat\,\Pi\,x = 0$, which constrains only the invariant component of $\dhat\,\Pi x$. Its non-invariant component---generated by the scatter writing to single representatives rather than to full orbits---is in general non-zero. The precise statement is variational:
+
+\begin{proposition}[Variational characterization of the plateau]
+\label[proposition]{prop:plateau}
+Let $\Pi$ be an orthogonal projector, $\dhat$ a linear operator on a finite-dimensional inner-product space, and suppose:
+\begin{enumerate}[nosep,label=(\roman*)]
+    \item there exists $x_\star \in \im(\Pi)$, $\|x_\star\| = 1$, with $\Pi\,\dhat\,\Pi\,x_\star = 0$ (a quotient harmonic candidate);
+    \item there is no $0 \neq x \in \im(\Pi)$ with $\dhat\,\Pi x = 0$ (no kernel on the cover).
+\end{enumerate}
+Then the minimal eigenvalue of $A_{\mathrm{def}} = \Pi\dhat^\top\dhat\,\Pi$ restricted to $\im(\Pi)$ satisfies
+\begin{equation}
+    0 \;<\; \lambda_{\min}
+    \;=\; \min_{\substack{x\in\im(\Pi)\\ \|x\|=1}} \|\dhat\,\Pi x\|^2
+    \;\le\; \big\|(1-P)\,\dhat\,x_\star\big\|^2,
+    \label{eq:varchar}
+\end{equation}
+where the upper bound is the defect energy of the non-equivariant component evaluated on the harmonic candidate. In particular the solver, if convergent, converges to a strictly positive value bounded by a geometric invariant of the implementation, independent of arithmetic precision.
+\end{proposition}
+\begin{proof}
+The equality is the Courant--Fischer characterization of the smallest eigenvalue of the restriction of $A_{\mathrm{def}}$ to $\im(\Pi)$. Positivity follows from hypothesis (ii). For the upper bound, evaluate the Rayleigh quotient at $x_\star$. We assume additionally---as holds in the Joyce construction, where $\dhat$ is a local roll-based operator and the masked locus is a closed subcomplex---that $\dhat$ maps cochains supported on the complement of the masked locus to cochains supported on that complement; then $\mask\,\dhat\,x_\star = \dhat\,x_\star$, so by hypothesis (i), $P\,\dhat\,x_\star = \Pi\dhat\Pi x_\star = 0$, and therefore $\|\dhat x_\star\|^2 = \|P\dhat x_\star\|^2 + \|(1-P)\dhat x_\star\|^2 = \|(1-P)\dhat x_\star\|^2$.
+\end{proof}
+
+\begin{remark}\label[remark]{rem:bound}
+\Cref{eq:varchar} gives an upper bound, not an identity: the variational minimum may lie below the defect energy of $x_\star$ if other invariant directions trade differential energy against defect energy (this occurs in both minimal examples: $\lambda_{\min} = 4-2\sqrt{2} \approx 1.17 < 4/3$ for $\Z_2$, and $1.69 < 2$ for $\Z_3$, \cref{sec:toyz3}). In the Joyce model, by contrast, the bound \emph{saturates}: a direct evaluation of the defective quadratic form at the zero mode $x_\star$ computed by the corrected run gives $\|(1-P)\dhat\,x_\star\|^2/\|x_\star\|^2 = 0.5528$, against the measured plateau $0.5530$ at outer 16 (still decreasing)---agreement to four parts in $10^4$. Since both numbers are upper bounds on $\lambda_{\min}$ (the Rayleigh quotient at $x_\star$, and a still-descending Ritz value, respectively), their near-coincidence pinches $\lambda_{\min} \approx 0.5528$ and identifies the EH harmonic candidate as, numerically, the variational minimizer itself: continuum mixing is negligible in this instance. The \emph{analytic} closed-form identification of $0.5528$ from the coupling data remains open (\cref{sec:limitations}, item 6).
+\end{remark}
+
+The plateau, in other words, was not an obstruction to convergence. It was the converged answer to a precisely posed---and unintended---variational problem: \emph{how non-invariant can the image under $\dhat$ of an invariant cochain be made, at fixed norm?} The value $0.553$ is reproducible across platforms because it is a property of the complex and the coupling, not of the arithmetic.
+
+% ─── 5 ─────────────────────────────────────────────────────────
+\section{Correction and Verification}
+\label{sec:correction}
+
+\subsection{The purified Laplacian, degree by degree}
+Write $\Pi_p$ for the combined projector on degree-$p$ cochains. The corrected degree-2 Laplacian inserts a projector at every intermediate degree of the operator chain:
+\begin{equation}
+    \boxed{\;\Delta_{2}^{\eff} \;=\; (\Pi_2\,\dhat_2^\top\,\Pi_1)(\Pi_1\,\dhat_2\,\Pi_2) \;+\; (\Pi_2\,\dhat_3\,\Pi_3)(\Pi_3\,\dhat_3^\top\,\Pi_2),\;}
+    \label{eq:deltaeff}
+\end{equation}
+where $\dhat_2 : C^2 \to C^1$ is the descent and $\dhat_3^\top : C^2 \to C^3$ the ascent. Operationally, the matvec purifies the degree-1 intermediate ($\beta_1 \leftarrow \Pi_1\beta_1$ after applying $\dhat_2$) and the degree-3 intermediate ($\beta_3 \leftarrow \Pi_3\beta_3$ after applying $\dhat_3^\top$), in addition to input and output in degree 2. Three properties follow:
+\begin{enumerate}[nosep]
+    \item $\partial_{\eff}^2 = 0$ holds by the exact gate \eqref{eq:x1}; hence, by discrete Hodge theory, $\dim\ker\Delta_{2}^{\eff} = \dim H_2$ of the hybrid quotient complex;
+    \item $\Delta_{2}^{\eff}$ is symmetric positive-semidefinite, because each factor pairs with its exact adjoint;
+    \item confinement of the iteration to $\im(\Pi_2)$ is additionally defended by re-projecting the working block at every outer iteration (double purge), independently of the purification inside the matvec.
+\end{enumerate}
+Property 2 relies on the gather and scatter of the coupling $B$ being exact adjoints. This is verified by a dedicated gate [X2] that compares $\langle Bx, y\rangle$ against $\langle x, B^\dagger y\rangle$ for random f32 test fields using f64-chunked inner products, with the relative error computed as $|\langle Bx, y\rangle - \langle x, B^\dagger y\rangle| / \max(|\langle Bx, y\rangle|, |\langle x, B^\dagger y\rangle|)$. In the corrected run reported below, [X2] returned a relative error of $0.00\times10^{0}$ (\cref{tab:params}): the adjunction is combinatorially exact, as expected for an integer-indexed gather/scatter pair, with no floating-point tolerance consumed.
+
+\subsection{Verification on the minimal Joyce model}
+On the same lattice, with the same structural seed (RTX 5090, f32, slab width $W=4$, tile $\mathrm{nev}=3$; full gate wall time $2783.1$ s):
+\begin{itemize}[nosep]
+    \item the minimal Ritz value descended through sixteen outer iterations to $7.35\times 10^{-8}$---six and a half orders of magnitude below the former plateau---locating exactly one zero mode in round 1, while the second and third Ritz values settled at the continuum ($0.559$, $0.561$);
+    \item a deflated second round found zero new kernel vectors, with the continuum edge after deflation at $0.5609$;
+    \item hence $\dim\ker\Delta_{2}^{\eff} = 1 = b_2(\text{minimal model})$: zero classes from the invariant bulk plus one from the EH exceptional divisor, as required by Mayer--Vietoris.
+\end{itemize}
+\Cref{fig:descent} shows the per-outer minimal Ritz value of the corrected run against the recorded descent of the defective runs.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{semilogyaxis}[
+    width=0.82\textwidth, height=7cm,
+    xlabel={outer iteration}, ylabel={minimal Ritz value},
+    xmin=1, xmax=16, ymin=1e-8, ymax=20,
+    grid=major, grid style={gray!20},
+    legend style={font=\footnotesize, at={(0.02,0.02)}, anchor=south west},
+    tick label style={font=\footnotesize},
+    label style={font=\small}
+]
+% Corrected run, round 1 (from stage4c_v4_mini_run.log)
+\addplot[mark=*, mark size=1.6pt, thick, green!45!black] coordinates {
+(1,9.213) (2,3.595) (3,1.592) (4,0.7346) (5,0.2668) (6,0.07401)
+(7,0.01920) (8,4.802e-3) (9,1.191e-3) (10,2.959e-4) (11,7.374e-5)
+(12,1.843e-5) (13,4.619e-6) (14,1.160e-6) (15,2.918e-7) (16,7.352e-8)
+};
+\addlegendentry{purified $\Delta_2^{\eff}$ (execution log, round 1)}
+% Defective run, full 16-outer trace (from stage4c_v3_mini_run.log)
+\addplot[mark=square*, mark size=1.4pt, thick, red!70!black] coordinates {
+(1,9.243) (2,3.625) (3,1.647) (4,0.9121) (5,0.6556) (6,0.5855)
+(7,0.5667) (8,0.5619) (9,0.5596) (10,0.5580) (11,0.5568) (12,0.5559)
+(13,0.5551) (14,0.5543) (15,0.5536) (16,0.5530)
+};
+\addlegendentry{defective $A_{\mathrm{def}}$ (execution log)}
+% Continuum edge of corrected run
+\addplot[dotted, thick, gray!70!black, domain=1:16] {0.5609};
+\addlegendentry{continuum edge $0.5609$ (corrected, deflated)}
+\end{semilogyaxis}
+\end{tikzpicture}
+\caption{Minimal Ritz value per outer iteration on the minimal Joyce model (semi-log), both series taken from the deposited execution logs. The two runs share the same initial geometric descent (outers 1--5); the defective operator (red) then converges onto the plateau, reaching $0.5530$ at outer 16 with residuals still decreasing ($7.57\times10^{-2}$), while the purified operator (green) descends through that level without interruption to $7.35\times10^{-8}$. The plateau sits just below the continuum edge of the corrected spectrum (dotted). The plateau is an eigenvalue of the implemented operator, not a failure to converge.}
+\label{fig:descent}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Before/after summary on the minimal Joyce model (1 orbit, $L=8$).}
+\label{tab:summary}
+\begin{tabular}{lcc}
+\toprule
+ & Defective matvec \eqref{eq:defective} & Purified matvec \eqref{eq:deltaeff} \\
+\midrule
+Operator & $\Pi_2\dhat^\top\dhat\,\Pi_2$ & $(\Pi_2\dhat_2^\top\Pi_1)(\Pi_1\dhat_2\Pi_2) + \text{ascent term}$ \\
+Kernel condition & $\dhat\,\Pi x = 0$ on cover & $\Pi\dhat\,\Pi x = 0$ on quotient \\
+Complex property used & $\dhat^2 = 0$ (false on cover) & $\Pi\circ(\dhat\circ\dhat) = 0$ (exact gate) \\
+Minimal Ritz value & $0.553$ (plateau) & $7.35\times10^{-8}$ \\
+$\dim\ker$ found & $0$ & $1$ \\
+Mayer--Vietoris target & \multicolumn{2}{c}{$1$} \\
+Continuum edge & not separately resolved & $0.5609$ (after deflation) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{remark}[The plateau sits just below the continuum edge]
+In the corrected run the continuum edge after deflation is $0.5609$, while the defective plateau was $0.5530$---slightly \emph{below} it. The bound-saturation measurement of \cref{rem:bound} now explains this quantitatively: the defective minimum coincides with the defect energy of the EH harmonic candidate ($0.5528$), which happens to lie just below the continuum edge of the faithful operator; no appreciable continuum mixing is needed. In the defective runs the continuum was not separately resolved, since the spurious minimum occupied the bottom of the computed block. The kernel count itself is unaffected, being protected by the exact gate \eqref{eq:x1} and Hodge theory.
+\end{remark}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+    node distance=0.55cm,
+    op/.style={draw, rounded corners=2pt, minimum width=1.45cm, minimum height=0.85cm, align=center, font=\small},
+    pi/.style={op, fill=green!15},
+    bd/.style={op, fill=blue!10},
+    lab/.style={font=\footnotesize, align=center},
+    arrow/.style={-{Stealth[length=2.2mm]}, thick}
+]
+% Defective chain
+\node[lab] (t1) at (-1.0, 1.1) {\textbf{(a) defective:} $q(x)=\|\dhat\,\Pi x\|^2$};
+\node[pi] (a1) at (0,0) {$\Pi_2$};
+\node[bd] (a2) [right=of a1] {$\dhat_2$};
+\node[bd, fill=red!12] (a3) [right=of a2] {\phantom{$\Pi$}};
+\node[font=\footnotesize, text=red!70!black] at (a3) {no $\Pi_1$};
+\node[bd] (a4) [right=of a3] {$\dhat_2^\top$};
+\node[pi] (a5) [right=of a4] {$\Pi_2$};
+\draw[arrow] (a1) -- (a2);
+\draw[arrow] (a2) -- (a3);
+\draw[arrow] (a3) -- (a4);
+\draw[arrow] (a4) -- (a5);
+\node[lab, text=red!70!black] at (8.7, 0) {$\lambda_{\min}\approx 0.553$};
+
+% Purified chain
+\node[lab] (t2) at (-0.4, -1.2) {\textbf{(b) purified:} $\Delta_2^{\eff}$, eq.~\eqref{eq:deltaeff}};
+\node[pi] (b1) at (0,-2.3) {$\Pi_2$};
+\node[bd] (b2) [right=of b1] {$\dhat_2$};
+\node[pi] (b3) [right=of b2] {$\Pi_1$};
+\node[bd] (b4) [right=of b3] {$\dhat_2^\top$};
+\node[pi] (b5) [right=of b4] {$\Pi_2$};
+\draw[arrow] (b1) -- (b2);
+\draw[arrow] (b2) -- (b3);
+\draw[arrow] (b3) -- (b4);
+\draw[arrow] (b4) -- (b5);
+\node[lab, text=green!45!black] at (8.7, -2.3) {$\lambda_{\min}=7.35\times10^{-8}$};
+\end{tikzpicture}
+\caption{The finding in one picture (descent term shown; the ascent term through degree 3 is analogous): the placement of the equivariant projector at the \emph{intermediate} degree distinguishes the defect-energy form (a) from the kernel-faithful quotient Laplacian (b). The intermediate purification absorbs the non-invariant component injected by the representative-cell scatter.}
+\label{fig:chains}
+\end{figure}
+
+% ─── 6 ─────────────────────────────────────────────────────────
+\section{A Self-Contained Minimal Example}
+\label{sec:toy}
+The Joyce construction is large and, until the companion paper is public, not independently verifiable. The mechanism, however, is not exotic. The following 11-cell example reproduces it exactly and can be checked by hand.
+
+\subsection{Construction}
+Take two disjoint oriented 4-cycles, copies $A$ and $B$ (8 edges, 8 vertices), each filled by one square face $f_A$, $f_B$ with $\partial f_A = z_A$, $\partial f_B = z_B$, where $z_A, z_B$ are the oriented edge cycles. Let $\Gamma = \Z_2$ act by swapping the copies; $P$ is the corresponding averaging projector in each degree. Add one ``patch'' 2-cell $p$ (fixed by $\Gamma$), coupled to the cover by a \emph{representative-cell scatter}: its boundary is written entirely into the representative copy,
+\begin{equation}
+    \dhat_2\, p \;=\; z_A .
+\end{equation}
+This mimics, in miniature, the coupling $B^\dagger$ of \cref{sec:setting}: the honest quotient boundary of $p$ is the quotient cycle, i.e.\ $P z_A = \tfrac12(z_A + z_B)$, but the implementation writes only to the representative. Note that $\dhat^2 = 0$ holds on the cover here ($z_A$ is closed), so the example isolates the kernel-faithfulness failure from the complex-property failure: gate \eqref{eq:x1} alone would not catch it.
+
+The quotient space is one 4-cycle with \emph{two} 2-cells attached along it---a 2-sphere---so the quotient has $b_2 = 1$. (The example is stated with square 2-cells for transparency; the mechanism is independent of the cell type---simplicial, cubical, or hybrid---and depends only on the non-equivariance of the coupling operator. The Joyce model of \cref{sec:setting} uses a cubical cellular complex with matrix-free operators.) The invariant harmonic candidate is
+\begin{equation}
+    x_\star \;=\; f_A + f_B - 2p:
+    \qquad
+    \dhat_2 x_\star = z_B - z_A \neq 0,
+    \qquad
+    P\,\dhat_2 x_\star = 0 .
+\end{equation}
+It satisfies the quotient cocycle condition and violates the cover condition---exactly the situation of \cref{prop:plateau}.
+
+\subsection{Exact spectra}
+The invariant degree-2 subspace is 2-dimensional, spanned by $\{f_A + f_B,\, p\}$. On the invariant vector $x = a(f_A+f_B) + b\,p$ one computes $\dhat_2 x = (a+b)z_A + a z_B$, hence the defective quadratic form $q(x) = 4[(a+b)^2 + a^2]$, with $\|x\|^2 = 2a^2 + b^2$. Minimizing the Rayleigh quotient gives, in closed form,
+\begin{equation}
+    \lambda_{\min}\big(A_{\mathrm{def}}\big) \;=\; 4 - 2\sqrt{2} \;\approx\; 1.1716 \;>\; 0,
+\end{equation}
+a clean, convincing, and entirely spurious spectral gap: the defective operator reports $b_2 = 0$ for the 2-sphere. The purified operator $(\Pi_2\dhat_2^\top\Pi_1)(\Pi_1\dhat_2\Pi_2)$ has, on the same subspace, the spectrum $\{0, 6\}$: a kernel of dimension exactly $1 = b_2(S^2)$, spanned by $x_\star$, with the Rayleigh-bound check of \cref{prop:plateau} satisfied ($\lambda_{\min} = 1.1716 \le \|(1-P)\dhat_2 x_\star\|^2/\|x_\star\|^2 = 4/3$).
+
+\subsection{Complete verification code}
+The following NumPy script verifies every number above; it is deposited alongside this note at the DOI on the title page.
+\begin{lstlisting}[language=Python, caption={\texttt{toy\_example.py}: the full phenomenon in an 11-cell complex.}]
+import numpy as np
+nE = 8
+zA = np.zeros(nE); zA[0:4] = 1.0
+zB = np.zeros(nE); zB[4:8] = 1.0
+d2 = np.column_stack([zA, zB, zA])     # columns: f_A, f_B, p
+                                        # p's column = rep-cell scatter -> z_A
+S_E = np.zeros((nE, nE))                # Z2 swap on edges
+S_E[0:4,4:8] = np.eye(4); S_E[4:8,0:4] = np.eye(4)
+P_E = 0.5*(np.eye(nE) + S_E)            # projector, degree 1
+S_F = np.array([[0,1,0],[1,0,0],[0,0,1]], float)
+P_F = 0.5*(np.eye(3) + S_F)             # projector, degree 2
+
+A_def = P_F @ d2.T @ d2 @ P_F                   # no middle projector
+A_pur = (P_F @ d2.T @ P_E) @ (P_E @ d2 @ P_F)   # middle projector
+
+def spec(A, P):                          # restrict to im(P)
+    w, V = np.linalg.eigh(P)
+    Q = V[:, w > 0.5]
+    return np.linalg.eigvalsh(Q.T @ A @ Q)
+
+print("defective:", spec(A_def, P_F))   # -> [1.171573, 6.828427]
+print("purified :", spec(A_pur, P_F))   # -> [0.0, 6.0]  (dim ker = 1 = b2)
+\end{lstlisting}
+Output, verified on NumPy 2.x, f64:
+\begin{lstlisting}
+defective: [1.171573 6.828427]
+purified : [0. 6.]
+\end{lstlisting}
+The example is deliberately small enough that all claims can also be verified by hand from the $8\times 3$ matrix $\dhat_2$. The deposited version of the script additionally contains four unit tests that \emph{fail} if the intermediate projector is removed (asserting kernel dimension, the closed form $4-2\sqrt2$, and the Rayleigh bound of \cref{prop:plateau}), plus an automated non-equivariance detector usable in any pipeline: on a random invariant cochain $x$, a strictly positive gap $\|\dhat\,\Pi x\|^2 - \|\Pi\,\dhat\,\Pi x\|^2 > 0$ reveals a non-equivariant constituent whose defect energy will contaminate the spectrum unless purified mid-chain.
+
+\subsection{A second instance: \texorpdfstring{$\Gamma = \Z_3$}{Gamma = Z3}}
+\label{sec:toyz3}
+To show that the mechanism does not depend on the group---in particular, not on the presence of involutions---a second minimal instance replaces $\Z_2$ by the cyclic group $\Z_3$: three disjoint filled 4-cycles permuted cyclically, one fixed patch 2-cell coupled by the same representative-cell scatter $\dhat_2 p = z_A$. The quotient is again $S^2$ ($b_2 = 1$); the invariant degree-2 subspace is spanned by $\{f_A+f_B+f_C,\, p\}$, and the harmonic candidate is $x_\star = f_A+f_B+f_C-3p$. The same hand computation as in \cref{sec:toy} gives, in closed form,
+\begin{equation}
+    \lambda_{\min}\big(A_{\mathrm{def}}\big) \;=\; 4 - \tfrac{4\sqrt{3}}{3} \;\approx\; 1.6906,
+    \qquad
+    \mathrm{spec}\big(\Delta^{\eff}\big) \;=\; \{0,\ \tfrac{16}{3}\},
+\end{equation}
+again with strict inequality against the Rayleigh bound of \cref{prop:plateau} ($\lambda_{\min} = 1.6906 < \|(1-P)\dhat_2 x_\star\|^2/\|x_\star\|^2 = 2$), confirming the continuum-mixing of \cref{rem:bound} in a second, structurally different group. The verification script (\texttt{toy\_example\_z3.py}, with the same closed-form unit tests) is deposited with this note. Two minimal instances with different finite groups, plus the Joyce $\Z_2^3$ model, support---though still do not prove---the group-independence asserted in \cref{rem:scope}: the only ingredient that matters is the non-equivariance of the coupling.
+
+% ─── 7 ─────────────────────────────────────────────────────────
+\section{The Diagnostic Principle}
+\label{sec:principle}
+
+\begin{principle}[Converged surprises describe the implemented operator]
+\label[principle]{prin:main}
+When a numerical solver converges cleanly---stable Ritz values, decreasing residuals, reproducible across platforms and precisions---to an unexpected answer, the first hypothesis should be that it is answering, exactly, a different mathematical question than the one intended. The difference between the two questions is itself precise mathematical information.
+\end{principle}
+
+In the present case the difference was the placement of a single projector inside an operator chain, and the unexpected eigenvalue admitted a variational characterization (\cref{prop:plateau}) with a closed-form instance ($4-2\sqrt{2}$) in the minimal example. Two earlier episodes of the same project obeyed the same principle: an exact Smith-Normal-Form computation corrected an assumed torsion group $(\Z/2)^{11}$ to the true $(\Z/2)^5$, and a lattice separation gate measured the minimal viable lattice size $L_{\min}=12$ against the author's prior assumption. In all three cases the discrepancy between expectation and computation was not an error to be suppressed but a statement to be made precise.
+
+\begin{remark}[Scope, stated cautiously]
+\label[remark]{rem:scope}
+We conjecture---and the minimal example supports, but does not prove---that the lesson extends to other discrete exterior calculus \cite{desbrun2005discrete}, finite-element, and spectral methods on spaces with finite group symmetry, whenever any constituent operator (couplings, boundary terms, preconditioners, restriction/prolongation maps) is not exactly equivariant on the cover. In that situation, projection at input and output computes a quadratic form on the cover rather than the Laplacian of the quotient, and the spectrum is contaminated by the defect energy of the non-equivariant component, which can manifest as a clean and entirely spurious spectral gap. The structural remedy is to insert the projector at every intermediate degree of the operator chain and to derive the complex property $\partial_{\eff}^2 = 0$ from an exact (integer, where possible) gate on the \emph{projected} composite. Conversely, in conforming discretizations where all constituent operators are exactly equivariant on the cover---e.g.\ symmetry-respecting mesh refinement with standard assembly---projection at input and output is sufficient and the failure mode does not arise; it is specifically the introduction of a non-equivariant coupling, constraint, or transfer operator that creates the risk. Whether this failure mode occurs in practice in mainstream finite-element codes with symmetry reduction is an empirical question we have not investigated.
+\end{remark}
+
+Three diagnostic signatures distinguish this failure mode from ordinary numerical trouble:
+\begin{enumerate}[nosep]
+    \item \textbf{Residuals decrease at the plateau.} Stagnation with large residuals indicates an iteration budget or conditioning problem; decreasing residuals at a stable Ritz value indicate convergence to a true eigenpair of the implemented operator.
+    \item \textbf{The plateau value is reproducible} across hardware, precision, and implementation variants of the same operator: it behaves as an invariant, not as noise.
+    \item \textbf{The plateau is interpretable}: once the discrepant operator is identified, the value admits a variational characterization that can be checked independently (exactly, in the minimal example; numerically, in the Joyce model).
+\end{enumerate}
+
+\paragraph{Relation to the spectral Hodge Laplacian literature.}
+The interpretation of small (and not-so-small) eigenvalues of Hodge Laplacians has received sustained attention in applied topology and higher-order network analysis, where the kernel counts homology \cite{horak2013spectra,schaub2020random,krishnagopal2021spectral} and where Grande and Schaub have shown that small eigenvalues are not interchangeable: they may correspond to harmonic, curl, or gradient eigenmodes carrying different information, and they propose persistent eigenvector similarity to disentangle them across filtrations \cite{grande2024disentangling}. The failure mode documented in the present note is complementary to that analysis: it is a \emph{structural}, data-independent source of a spurious spectral gap---a misplacement of the equivariant projector inside the operator chain---rather than a misreading of which part of the Hodge decomposition a genuinely computed small eigenvalue belongs to. Both phenomena counsel the same caution: the bottom of the spectrum of a discrete Hodge Laplacian is only as meaningful as the precise operator whose spectrum it is.
+
+% ─── 8 ─────────────────────────────────────────────────────────
+\section{Limitations and Open Questions}
+\label{sec:limitations}
+We state explicitly what this note does not establish.
+\begin{enumerate}[nosep]
+    \item \textbf{Verifiability of the large-scale results.} The Joyce-model numbers ($0.553$, $7.35\times10^{-8}$, the 46-minute run) depend on a construction and codebase not yet public; until the companion paper and repository are released, only the minimal examples of \cref{sec:toy,sec:toyz3} are independently verifiable. Both were designed for this note and are deposited with it.
+    \item \textbf{Incomplete documentation of the CPU run.} Both GPU runs (defective and corrected) are fully documented from their execution logs (\cref{tab:params}, \cref{fig:descent}), which are deposited at the DOI; for the CPU run, slab configuration, filter bounds, and tolerances were not systematically recorded. The claim that the plateau value is invariant under these hyperparameters is supported by its reproduction across the two platforms and two precisions, but a controlled sensitivity analysis has not been performed.
+    \item \textbf{Dependence on the representative choice.} The defect energy, and hence the plateau value, depends a priori on which representative cells the scatter writes to; we have not characterized this dependence. (The kernel count of the purified operator does not depend on it.)
+    \item \textbf{Computational overhead.} The purified matvec adds one projector application per intermediate degree---two additional applications per call for the degree-2 Laplacian \eqref{eq:deltaeff}, on top of the input/output projections. We have not benchmarked the resulting per-iteration cost increase; in our slab-pipelined implementation the projector is a reindexing operation whose cost is small relative to the boundary-operator rolls, but no controlled measurement is reported here.
+    \item \textbf{Generality.} The claim of relevance beyond this project (\cref{rem:scope}) is a conjecture supported by one large instance and two minimal instances with structurally different groups ($\Z_2$ and $\Z_3$, \cref{sec:toy,sec:toyz3}), not a survey of existing equivariant codes; in particular, no replication in an independent finite-element or DEC codebase has been performed.
+    \item \textbf{The closed form of $0.553$.} The bound-saturation test of \cref{prop:plateau} has now been \emph{executed}: one application of the defective matvec $A_{\mathrm{def}}$ to the locked zero mode of the corrected run (RTX 5090, f32; script \texttt{rayleigh\_check.py}, log \texttt{rayleigh\_check\_run.log}, both deposited) gives $R_{\mathrm{def}} = \|(1-P)\dhat\,x_\star\|^2/\|x_\star\|^2 = 0.5528$ against the plateau $0.5530$, with the sanity check $R_{\mathrm{corr}} = \langle x_\star, \Delta_2^{\eff} x_\star\rangle/\|x_\star\|^2 = 1.2\times10^{-7}$ confirming $x_\star$ is the true zero mode. The plateau is therefore the defect energy of the EH class, measured to $0.04\%$ (\cref{rem:bound}). What remains open is the \emph{analytic} identification of $0.5528$ from the coupling data---an explicit formula in terms of the orbit structure of the link cells and the fiber cocycle, analogous to the closed forms $4-2\sqrt2$ and $4-4\sqrt3/3$ of the minimal examples.
+\end{enumerate}
+
+\section{Outlook}
+\label{sec:outlook}
+The corrected operator \eqref{eq:deltaeff} and the gate protocol derived from this diagnosis ([X1] exact integer cocycle, [X2] exact adjunction, double purge per outer iteration) now govern the full-scale execution of the $b_2 = 12$ computation on the complete 12-orbit resolution at lattice size $L = 12$ (bulk dimension $7.5\times 10^{8}$ before projection), in progress on consumer hardware at the time of writing. Quantitative results of that campaign, the full construction, the code, and the missing run documentation of \cref{tab:params} are intended for the companion paper. The present note is offered as a self-contained methodological caution---with a verifiable minimal example---for practitioners of equivariant spectral computation.
+
+\section*{Acknowledgments}
+Computations were performed using JAX/XLA over CUDA-accelerated consumer hardware (RTX 5090) and hybrid RAM/NVMe deflation pipelines under WSL2.
+
+\section*{Data and Code Availability}
+The minimal examples \texttt{toy\_example.py} ($\Z_2$, \cref{sec:toy}) and \texttt{toy\_example\_z3.py} ($\Z_3$, \cref{sec:toyz3}), each with built-in closed-form unit tests and the non-equivariance detector, are deposited together with this note at DOI \href{https://doi.org/10.5281/zenodo.20671085}{10.5281/zenodo.20671085}, along with the execution logs of both GPU runs---the defective run (\texttt{stage4c\_v3\_mini\_run.log}) and the corrected run (\texttt{stage4c\_v4\_mini\_run.log}), the sources of \cref{tab:params} and \cref{fig:descent}---and the bound-saturation test of \cref{sec:limitations}, item 6 (script \texttt{rayleigh\_check.py}; execution log \texttt{rayleigh\_check\_run.log}). The full Joyce-model codebase will be released with the companion paper. Correspondence: \texttt{Franklino79@gmail.com}.
+
+% ─── Bibliography ──────────────────────────────────────────────
+\begin{thebibliography}{99}
+\bibitem{joyce1996compact}
+D.~D.~Joyce, ``Compact Riemannian 7-manifolds with holonomy $G_2$. I, II,'' \emph{J. Differential Geom.} \textbf{43}(2), 291--328, 329--375 (1996).
+
+\bibitem{joyce2000compact}
+D.~D.~Joyce, \emph{Compact Manifolds with Special Holonomy}, Oxford University Press, 2000.
+
+\bibitem{eguchi1978new}
+T.~Eguchi and A.~J.~Hanson, ``Asymptotically flat self-dual solutions to Euclidean gravity,'' \emph{Phys. Lett. B} \textbf{74}(3), 249--251 (1978).
+
+\bibitem{desbrun2005discrete}
+M.~Desbrun, A.~N.~Hirani, M.~Leok, and J.~E.~Marsden, ``Discrete exterior calculus,'' \emph{arXiv:math/0508341} (2005).
+
+\bibitem{zhou2006chefsi}
+Y.~Zhou, Y.~Saad, M.~L.~Tiago, and J.~R.~Chelikowsky, ``Self-consistent-field calculations using Chebyshev-filtered subspace iteration,'' \emph{J. Comput. Phys.} \textbf{219}(1), 172--184 (2006).
+
+\bibitem{saad2011numerical}
+Y.~Saad, \emph{Numerical Methods for Large Eigenvalue Problems}, 2nd ed., SIAM, 2011.
+
+\bibitem{horak2013spectra}
+D.~Horak and J.~Jost, ``Spectra of combinatorial Laplace operators on simplicial complexes,'' \emph{Adv. Math.} \textbf{244}, 303--336 (2013).
+
+\bibitem{schaub2020random}
+M.~T.~Schaub, A.~R.~Benson, P.~Horn, G.~Lippner, and A.~Jadbabaie, ``Random walks on simplicial complexes and the normalized Hodge 1-Laplacian,'' \emph{SIAM Rev.} \textbf{62}(2), 353--391 (2020).
+
+\bibitem{krishnagopal2021spectral}
+S.~Krishnagopal and G.~Bianconi, ``Spectral detection of simplicial communities via Hodge Laplacians,'' \emph{Phys. Rev. E} \textbf{104}(6), 064303 (2021).
+
+\bibitem{grande2024disentangling}
+V.~P.~Grande and M.~T.~Schaub, ``Disentangling the spectral properties of the Hodge Laplacian: not all small eigenvalues are equal,'' in \emph{Proc. IEEE ICASSP 2024}; arXiv:2311.14427.
+
+\bibitem{bradbury2018jax}
+J.~Bradbury, R.~Frostig, P.~Hawkins, M.~J.~Johnson, C.~Leary, D.~Maclaurin, G.~Necula, A.~Paszke, J.~VanderPlas, S.~Wanderman-Milne, and Q.~Zhang, ``JAX: composable transformations of Python+NumPy programs,'' GitHub (2018).
+\end{thebibliography}
+\end{document}
